@@ -16,6 +16,11 @@ class MainActivity : AppCompatActivity() {
 
     private val viewModel: SudokuViewModel by viewModels()
 
+    private val mScanPuzzle = registerForActivityResult(ScanActivity.ScanPuzzle()) { puzzle ->
+        if (puzzle != null)
+            showScannedPuzzle(puzzle)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -25,6 +30,7 @@ class MainActivity : AppCompatActivity() {
         mBtnLoad = findViewById<Button>(R.id.btn_load_puzzle)
         mBtnSolve = findViewById<Button>(R.id.btn_solve)
         mBtnClear = findViewById<Button>(R.id.btn_clear)
+        mBtnScan = findViewById<Button>(R.id.btn_photo_scan)
         mBtnPrevSolution = findViewById<Button>(R.id.btn_prev_solution)
         mBtnNextSolution = findViewById<Button>(R.id.btn_next_solution)
         mSolutionNumInput = findViewById<EditText>(resources.getIdentifier("editText_solution_num", "id", getPackageName()))
@@ -50,17 +56,20 @@ class MainActivity : AppCompatActivity() {
 
         mBtnSolve.setOnClickListener {
             // Make sure the puzzle on the screen isn't all zeroes before we try to solve it
-            if (!puzzleAllZeros()) {
-                mSolver.reset()
+            if (puzzleHasConflicts()) {
+                setStatusText("Can't solve: The same number is in a row, column or block twice")
+            }
+            else if (!puzzleAllZeros()) {
+                viewModel.solver.reset()
                 for (row in 1..9) {
                     for (col in 1..9)
-                        mSolver.setVal(row - 1, col - 1, getGridInputVal(row, col))
+                        viewModel.solver.setVal(row - 1, col - 1, getGridInputVal(row, col))
                 }
                 toggleUIInputsEnabled(false)
                 setStatusText("Solving...")
                 thread(start = true) {
                     // Returns a thread object if we'd need to do anything with it
-                    mSolver.solve()
+                    viewModel.solver.solve()
                     // Communicate with the UI thread when it's done solving
                     mHandler.obtainMessage(DONE_SOLVING_MSG_VAL).apply { sendToTarget() }
                 }
@@ -73,16 +82,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         mBtnClear.setOnClickListener {
-            setStatusText("")
-            for (row in 1..9) {
-                for (col in 1..9) {
-                    val inputName: String = "editText_row" + row.toString() + "_text" + col.toString()
-                    val textInput: EditText = findViewById<EditText>(resources.getIdentifier(inputName, "id", getPackageName()))
-                    textInput.setText("")
-                }
-            }
-            mSolutionNumInput.setText("")
-            toggleUIInputsEnabled(true)
+            clearPuzzle()
+        }
+
+        mBtnScan.setOnClickListener {
+            mScanPuzzle.launch(Unit)
         }
 
         mBtnPrevSolution.setOnClickListener {
@@ -105,7 +109,7 @@ class MainActivity : AppCompatActivity() {
             if (setSolutionOnBoard(solutionIdx)) {
                 mSolutionNumInput.setText((solutionIdx + 1).toString())
                 mBtnPrevSolution.isEnabled = true
-                if (solutionIdx == mSolver.numSolutions() - 1)
+                if (solutionIdx == viewModel.solver.numSolutions() - 1)
                     mBtnNextSolution.isEnabled = false
             }
             else
@@ -182,6 +186,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun clearPuzzle() {
+        setStatusText("")
+        for (row in 1..9) {
+            for (col in 1..9) {
+                val inputName: String = "editText_row" + row.toString() + "_text" + col.toString()
+                val textInput: EditText = findViewById<EditText>(resources.getIdentifier(inputName, "id", getPackageName()))
+                textInput.setText("")
+            }
+        }
+        // Also forget the old solutions, so that the solution buttons don't bring them back
+        viewModel.solver.reset()
+        mSolutionNumInput.setText("")
+        toggleUIInputsEnabled(true)
+    }
+
+    private fun showScannedPuzzle(pPuzzle: ScannedPuzzle) {
+        clearPuzzle()
+        for (row in 1..9) {
+            for (col in 1..9)
+                setGridInputVal(row, col, pPuzzle.values[(row - 1) * 9 + col - 1])
+        }
+
+        // Let the user correct the puzzle before solving it, as the text recognition isn't perfect
+        var statusText = "Scanned " + pPuzzle.values.count { it != 0 }.toString() + " numbers.  "
+        if (pPuzzle.uncertainCells.isEmpty())
+            statusText += "Compare them with your puzzle, then tap Solve."
+        else {
+            val maxCells = 6
+            statusText += "Please check " + pPuzzle.uncertainCells.take(maxCells).joinToString("; ") {
+                "row " + (it / 9 + 1).toString() + " column " + (it % 9 + 1).toString()
+            }
+            if (pPuzzle.uncertainCells.size > maxCells)
+                statusText += "; and " + (pPuzzle.uncertainCells.size - maxCells).toString() + " more"
+        }
+        setStatusText(statusText)
+    }
+
+    private fun puzzleHasConflicts(): Boolean {
+        val values = IntArray(81) { getGridInputVal(it / 9 + 1, it % 9 + 1) }
+        return SudokuRules.findConflicts(values).isNotEmpty()
+    }
+
     fun getGridInputVal(pRow: Int, pCol: Int): Int {
         if ((pRow < 1) || (pRow > 9))
             return 0
@@ -216,11 +262,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mBtnLoad: Button
     private lateinit var mBtnSolve: Button
     private lateinit var mBtnClear: Button
+    private lateinit var mBtnScan: Button
     private lateinit var mBtnPrevSolution: Button
     private lateinit var mBtnNextSolution: Button
     private lateinit var mSolutionNumInput: EditText
     private lateinit var mStatusText: TextView
-    private var mSolver: SudokuSolver = SudokuSolver()
 
     private val PUZZLE_FILE_CHOSEN_VAL: Int = 111
     private val DONE_SOLVING_MSG_VAL: Int = 112
@@ -236,19 +282,19 @@ class MainActivity : AppCompatActivity() {
             if (inputMessage.what == DONE_SOLVING_MSG_VAL) {
                 toggleUIInputsEnabled(true)
                 var statusText = "Done solving.  "
-                if (mSolver.numSolutions() == 0)
+                if (viewModel.solver.numSolutions() == 0)
                     statusText += "No solutions were found."
-                else if (mSolver.numSolutions() == 1)
+                else if (viewModel.solver.numSolutions() == 1)
                     statusText += "1 solution was found."
                 else
-                    statusText += "There are " + mSolver.numSolutions().toString() + " solutions."
+                    statusText += "There are " + viewModel.solver.numSolutions().toString() + " solutions."
                 setStatusText(statusText)
-                mSolutionNumInput.filters = arrayOf(InputFilterMinMax(1, mSolver.numSolutions()))
-                if (mSolver.numSolutions() > 0) {
+                mSolutionNumInput.filters = arrayOf(InputFilterMinMax(1, viewModel.solver.numSolutions()))
+                if (viewModel.solver.numSolutions() > 0) {
                     setSolutionOnBoard(0)
                     mSolutionNumInput.setText("1")
                     mBtnPrevSolution.isEnabled = false
-                    if (mSolver.numSolutions() == 1)
+                    if (viewModel.solver.numSolutions() == 1)
                         mBtnNextSolution.isEnabled = false
                 }
                 else {
@@ -262,9 +308,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setSolutionOnBoard(pSolutionIdx: Int): Boolean {
         var retVal: Boolean = true
-        if ((pSolutionIdx >= 0) && (pSolutionIdx < mSolver.numSolutions())) {
+        if ((pSolutionIdx >= 0) && (pSolutionIdx < viewModel.solver.numSolutions())) {
             try {
-                val solution: SudokuSolution = mSolver.getSolution(pSolutionIdx)
+                val solution: SudokuSolution = viewModel.solver.getSolution(pSolutionIdx)
                 for (row in 1..9) {
                     for (col in 1..9)
                         setGridInputVal(row, col, solution.getVal(row - 1, col - 1))
@@ -284,6 +330,7 @@ class MainActivity : AppCompatActivity() {
         mBtnLoad.isEnabled = pEnabled
         mBtnSolve.isEnabled = pEnabled
         mBtnClear.isEnabled = pEnabled
+        mBtnScan.isEnabled = pEnabled
         mBtnPrevSolution.isEnabled = pEnabled
         mBtnNextSolution.isEnabled = pEnabled
         mSolutionNumInput.isEnabled = pEnabled
