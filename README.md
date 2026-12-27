@@ -21,9 +21,10 @@ quite remember where I saw it, but it looks like there are similar algorithms
 
 In the 'puzzles' directory, the 'nearWorstCase.txt' puzzle is challenging for the algorithm.
 
-One feature I'd like to implement in the future is the ability to use the rear camera to
-scan a Sudoku puzzle and use OCR to read the numbers and populate the Sudoku grid in the
-app.
+You can also scan a printed Sudoku puzzle with the camera: Tap Scan, fit the puzzle into the
+frame, and take the photo.  The app finds the grid in the photo, reads the numbers (using
+Google ML Kit's text recognition, which runs on the device), and populates the Sudoku grid.
+Compare the numbers with your puzzle and correct them if necessary, then tap Solve.
 
 I haven't submitted this to the Google Play store, as there are already other Sudoku solver
 apps there, and I didn't want to add yet another one.  I mainly wanted to create a Sudoku

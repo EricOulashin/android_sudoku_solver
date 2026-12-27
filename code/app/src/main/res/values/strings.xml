@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Sudoku Solver</string>
+    <string name="scan_instructions">Fit the Sudoku puzzle into the frame, then take the photo</string>
+    <string name="scan_take_photo">Take photo</string>
+    <string name="scan_reading">Reading the puzzle…</string>
+    <string name="scan_not_found">No puzzle found. Hold the phone straight above the puzzle, with all of its edges visible, and try again</string>
+    <string name="scan_no_camera">The camera isn\'t available</string>
+    <string name="scan_no_permission">Scanning needs the camera. You can allow it in the app\'s settings.</string>
 </resources>
