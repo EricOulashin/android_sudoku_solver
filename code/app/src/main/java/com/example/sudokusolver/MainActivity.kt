@@ -1,16 +1,18 @@
 package com.example.sudokusolver
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.Message
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
 import android.widget.*
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import kotlin.concurrent.thread
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -23,7 +25,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContentView(R.layout.activity_main)
+
+        // Android 15+ draws apps behind the system bars, so keep everything clear of them & the camera cutout
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main_root)) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        findViewById<TextView>(R.id.textView_privacy_policy).setOnClickListener { showPrivacyPolicy() }
 
         // TODO: Improve random puzzle generation
         //mBtnRandomPuzzle = findViewById<Button>(R.id.btn_random_puzzle)
@@ -65,14 +76,7 @@ class MainActivity : AppCompatActivity() {
                     for (col in 1..9)
                         viewModel.solver.setVal(row - 1, col - 1, getGridInputVal(row, col))
                 }
-                toggleUIInputsEnabled(false)
-                setStatusText("Solving...")
-                thread(start = true) {
-                    // Returns a thread object if we'd need to do anything with it
-                    viewModel.solver.solve()
-                    // Communicate with the UI thread when it's done solving
-                    mHandler.obtainMessage(DONE_SOLVING_MSG_VAL).apply { sendToTarget() }
-                }
+                viewModel.solve()
             }
             else {
                 var errorMsg = "Can't solve: The puzzle is all zeros"
@@ -91,7 +95,7 @@ class MainActivity : AppCompatActivity() {
 
         mBtnPrevSolution.setOnClickListener {
             // Note: The number in the solution # input is 1-based, and the solution index is 0-based
-            var solutionIdx: Int = mSolutionNumInput.text.toString().toInt() - 2
+            var solutionIdx: Int = (mSolutionNumInput.text.toString().toIntOrNull() ?: 0) - 2
             if (setSolutionOnBoard(solutionIdx)) {
                 mSolutionNumInput.setText((solutionIdx + 1).toString())
                 mBtnNextSolution.isEnabled = true
@@ -105,7 +109,7 @@ class MainActivity : AppCompatActivity() {
 
         mBtnNextSolution.setOnClickListener {
             // Note: The number in the solution # input is 1-based, and the solution index is 0-based
-            var solutionIdx: Int = mSolutionNumInput.text.toString().toInt()
+            var solutionIdx: Int = mSolutionNumInput.text.toString().toIntOrNull() ?: 0
             if (setSolutionOnBoard(solutionIdx)) {
                 mSolutionNumInput.setText((solutionIdx + 1).toString())
                 mBtnPrevSolution.isEnabled = true
@@ -126,7 +130,7 @@ class MainActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence, start: Int,
                                        before: Int, count: Int) {
                 if (s.length > 0) {
-                    val solutionIdx: Int = s.toString().toInt() - 1
+                    val solutionIdx: Int = (s.toString().toIntOrNull() ?: 0) - 1
                     if (!setSolutionOnBoard(solutionIdx)) {
                         var errorMsg = "Invalid solution number: " + (solutionIdx + 1).toString()
                         val toast = Toast.makeText(applicationContext, errorMsg, Toast.LENGTH_SHORT)
@@ -135,6 +139,27 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+
+        viewModel.solveState.observe(this) { state ->
+            if (state == SudokuViewModel.SolveState.SOLVING) {
+                toggleUIInputsEnabled(false)
+                setStatusText("Solving...")
+            }
+            else if (state == SudokuViewModel.SolveState.DONE) {
+                viewModel.solveState.value = SudokuViewModel.SolveState.IDLE
+                showSolveResult()
+            }
+        }
+    }
+
+    private fun showPrivacyPolicy() {
+        val url = getString(R.string.privacy_policy_url)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+        catch (e: ActivityNotFoundException) {
+            Toast.makeText(applicationContext, getString(R.string.no_browser, url), Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -142,48 +167,38 @@ class MainActivity : AppCompatActivity() {
 
         // Selected a file to load
         if ((requestCode == PUZZLE_FILE_CHOSEN_VAL) && (resultCode == RESULT_OK)) {
-            var loadedSuccessfully: Boolean = true
-            val selectedFilename = data?.data //The uri with the location of the file
-            if (selectedFilename != null) {
-                var rowNum: Int = 1
-                contentResolver.openInputStream(selectedFilename)?.bufferedReader()?.forEachLine {
-                    if (it.length >= 9) {
-                        // Ignore lines starting with # as comment lines
-                        if (it[0] != '#') {
-                            for (charIdx in 0..it.length - 1) {
-                                if (it[charIdx].isDigit()) {
-                                    val valStr: String = it[charIdx].toString()
-                                    if (!setGridInputVal(rowNum, charIdx + 1, valStr.toInt())) {
-                                        var errorMsg = "Invalid value.  Row, col, value: " + rowNum.toString() + ", " + (charIdx + 1).toString() + ", " + valStr
-                                        val toast = Toast.makeText(applicationContext, errorMsg, Toast.LENGTH_SHORT)
-                                        toast.show()
-                                        loadedSuccessfully = false
-                                        break
-                                    }
-                                }
-                                else {
-                                    val inputName: String = "editText_row" + rowNum.toString() + "_text" + (charIdx + 1).toString()
-                                    val textInput: EditText = findViewById<EditText>(resources.getIdentifier(inputName, "id", getPackageName()))
-                                    textInput.setText("")
-                                }
-                            }
-                            ++rowNum
-                        }
-                    }
-                }
-            }
-            else {
-                val msg = "Null filename data received!"
-                val toast = Toast.makeText(applicationContext, msg, Toast.LENGTH_LONG)
-                toast.show()
-                loadedSuccessfully = false
-            }
-
+            val loadedSuccessfully = data?.data?.let { loadPuzzle(it) } ?: false
             if (loadedSuccessfully)
                 setStatusText("Loaded successfully")
             else
                 setStatusText("Error loading puzzle")
         }
+    }
+
+    /** Puts the puzzle from a text file on the board.  Returns whether it was a valid puzzle. */
+    private fun loadPuzzle(pFile: Uri): Boolean {
+        val rows = try {
+            contentResolver.openInputStream(pFile)?.bufferedReader()?.useLines { lines ->
+                // Ignore lines starting with # as comment lines
+                lines.filter { it.length >= 9 && it[0] != '#' }.take(9).toList()
+            }
+        }
+        catch (e: Exception) { // The file can come from any app, so various things can go wrong
+            Log.e("MainActivity", "Can't read the file", e)
+            null
+        }
+        if (rows == null || rows.size < 9)
+            return false
+
+        clearPuzzle()
+        for (row in 1..9) {
+            for (col in 1..9) {
+                val character = rows[row - 1][col - 1]
+                if (character in '1'..'9')
+                    setGridInputVal(row, col, character - '0')
+            }
+        }
+        return true
     }
 
     private fun clearPuzzle() {
@@ -269,40 +284,31 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mStatusText: TextView
 
     private val PUZZLE_FILE_CHOSEN_VAL: Int = 111
-    private val DONE_SOLVING_MSG_VAL: Int = 112
 
-    private val mHandler: Handler = object : Handler(Looper.getMainLooper()) {
-        /*
-         * handleMessage() defines the operations to perform when
-         * the Handler receives a new Message to process.
-         */
-        override fun handleMessage(inputMessage: Message) {
-            // Gets the image task from the incoming Message object.
-            //val photoTask = inputMessage.obj as PhotoTask
-            if (inputMessage.what == DONE_SOLVING_MSG_VAL) {
-                toggleUIInputsEnabled(true)
-                var statusText = "Done solving.  "
-                if (viewModel.solver.numSolutions() == 0)
-                    statusText += "No solutions were found."
-                else if (viewModel.solver.numSolutions() == 1)
-                    statusText += "1 solution was found."
-                else
-                    statusText += "There are " + viewModel.solver.numSolutions().toString() + " solutions."
-                setStatusText(statusText)
-                mSolutionNumInput.filters = arrayOf(InputFilterMinMax(1, viewModel.solver.numSolutions()))
-                if (viewModel.solver.numSolutions() > 0) {
-                    setSolutionOnBoard(0)
-                    mSolutionNumInput.setText("1")
-                    mBtnPrevSolution.isEnabled = false
-                    if (viewModel.solver.numSolutions() == 1)
-                        mBtnNextSolution.isEnabled = false
-                }
-                else {
-                    mSolutionNumInput.setText("")
-                    mBtnPrevSolution.isEnabled = false
-                    mBtnNextSolution.isEnabled = false
-                }
-            }
+    private fun showSolveResult() {
+        toggleUIInputsEnabled(true)
+        var statusText = "Done solving.  "
+        if (viewModel.solver.numSolutions() == 0)
+            statusText += "No solutions were found."
+        else if (viewModel.solver.numSolutions() == 1)
+            statusText += "1 solution was found."
+        else if (viewModel.solver.numSolutions() >= SudokuSolver.MAX_SOLUTIONS)
+            statusText += "There are at least " + SudokuSolver.MAX_SOLUTIONS.toString() + " solutions."
+        else
+            statusText += "There are " + viewModel.solver.numSolutions().toString() + " solutions."
+        setStatusText(statusText)
+        mSolutionNumInput.filters = arrayOf(InputFilterMinMax(1, viewModel.solver.numSolutions()))
+        if (viewModel.solver.numSolutions() > 0) {
+            setSolutionOnBoard(0)
+            mSolutionNumInput.setText("1")
+            mBtnPrevSolution.isEnabled = false
+            if (viewModel.solver.numSolutions() == 1)
+                mBtnNextSolution.isEnabled = false
+        }
+        else {
+            mSolutionNumInput.setText("")
+            mBtnPrevSolution.isEnabled = false
+            mBtnNextSolution.isEnabled = false
         }
     }
 

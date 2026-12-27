@@ -6,4 +6,7 @@
     <string name="scan_not_found">No puzzle found. Hold the phone straight above the puzzle, with all of its edges visible, and try again</string>
     <string name="scan_no_camera">The camera isn\'t available</string>
     <string name="scan_no_permission">Scanning needs the camera. You can allow it in the app\'s settings.</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="privacy_policy_url" translatable="false">https://github.com/EricOulashin/android_sudoku_solver/blob/main/PRIVACY_POLICY.md</string>
+    <string name="no_browser">There is no app to open the privacy policy:\n%1$s</string>
 </resources>

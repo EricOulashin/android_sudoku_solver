@@ -77,6 +77,9 @@ class SudokuSolver {
     //  pRow: The row index (0-based)
     //  pCol: The column index (0-based)
     private fun solve(pRow: Int, pCol: Int) {
+        // A nearly empty puzzle has so many solutions that they wouldn't fit in memory
+        if (mSolutions.size >= MAX_SOLUTIONS)
+            return
         if (pRow == 9) {
             // Copy the solution from mPuzzle to a collection of solutions, if there is one
             mSolutions.add(SudokuSolution())
@@ -141,6 +144,11 @@ class SudokuSolver {
             }
         }
         return isSolved
+    }
+
+    companion object {
+        /** The solver stops after finding this many solutions. */
+        const val MAX_SOLUTIONS = 1000
     }
 
     // Member variables/objects

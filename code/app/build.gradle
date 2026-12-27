@@ -4,19 +4,39 @@ apply plugin: 'kotlin-android'
 
 apply plugin: 'kotlin-parcelize'
 
+// The upload key for Google Play is kept outside of the repository.  This file has the properties
+// storeFile, storePassword, keyAlias and keyPassword.  Without it, release builds are unsigned.
+def uploadKeyFile = file(System.getenv('SUDOKU_UPLOAD_KEY_PROPERTIES') ?:
+        System.getProperty('user.home') + '/Android/sudoku-solver-upload.properties')
+def uploadKey = new Properties()
+if (uploadKeyFile.exists())
+    uploadKeyFile.withInputStream { uploadKey.load(it) }
+
 android {
     namespace 'com.example.sudokusolver'
     compileSdk 36
     defaultConfig {
-        applicationId "com.example.sudokusolver"
+        // Google Play doesn't allow com.example; this can't change after the first upload
+        applicationId "io.github.ericoulashin.sudokusolver"
         minSdkVersion 23
         targetSdkVersion 36
         versionCode 1
         versionName "1.01"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        if (uploadKeyFile.exists()) {
+            upload {
+                storeFile file(uploadKey['storeFile'])
+                storePassword uploadKey['storePassword']
+                keyAlias uploadKey['keyAlias']
+                keyPassword uploadKey['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.findByName('upload')
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
